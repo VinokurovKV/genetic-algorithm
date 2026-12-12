@@ -2,9 +2,15 @@ CXX = c++
 CPPFLAGS += -Isrc
 CXXFLAGS = -std=c++17 -O2 -Wall -Wextra -Wpedantic
 
-.PHONY: all test
+# параметры запуска
+SERIES ?= 0
+RUN ?= 1
+OUT ?= results
+SEED ?=
 
-all: build/life_tests build/fitness_tests build/operator_tests build/genetic_algorithm_tests
+.PHONY: all test run study clean
+
+all: build/life_ga build/life_tests build/fitness_tests build/operator_tests build/genetic_algorithm_tests build/board_io_tests build/experiment_tests
 
 build/life_tests: build/life.o build/life_tests.o
 	$(CXX) $(CXXFLAGS) $^ -o $@
@@ -50,11 +56,75 @@ build/genetic_algorithm.o: src/genetic_algorithm.cpp $(GA_HEADERS) | build
 build/genetic_algorithm_tests.o: tests/genetic_algorithm_tests.cpp $(GA_HEADERS) | build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
+build/life_ga: build/life.o build/fitness.o build/selection.o build/crossover.o build/mutation.o build/genetic_algorithm.o build/board_io.o build/experiment.o build/main.o
+	$(CXX) $(CXXFLAGS) $^ -o $@
+
+build/main.o: src/main.cpp src/experiment.hpp $(GA_HEADERS) | build
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+build/board_io.o: src/board_io.cpp src/board_io.hpp src/genome.hpp | build
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+build/board_io_tests: build/board_io.o build/board_io_tests.o
+	$(CXX) $(CXXFLAGS) $^ -o $@
+
+build/board_io_tests.o: tests/board_io_tests.cpp src/board_io.hpp src/genome.hpp | build
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+build/experiment.o: src/experiment.cpp src/experiment.hpp src/board_io.hpp src/life.hpp $(GA_HEADERS) | build
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+build/experiment_tests: build/life.o build/fitness.o build/selection.o build/crossover.o build/mutation.o build/genetic_algorithm.o build/board_io.o build/experiment.o build/experiment_tests.o
+	$(CXX) $(CXXFLAGS) $^ -o $@
+
+build/experiment_tests.o: tests/experiment_tests.cpp src/experiment.hpp src/board_io.hpp src/life.hpp $(GA_HEADERS) | build
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
 build:
 	mkdir -p build
+
+# собирает программу и запускает один прогон
+run: build/life_ga
+	./build/life_ga --series "$(or $(word 1,$(RUN_ARGS)),$(SERIES))" --run "$(or $(word 2,$(RUN_ARGS)),$(RUN))" --out "$(or $(word 4,$(RUN_ARGS)),$(OUT))" $(if $(or $(word 3,$(RUN_ARGS)),$(SEED)),--seed "$(or $(word 3,$(RUN_ARGS)),$(SEED))")
+
+# запускает все 100 прогонов исследования
+study: build/life_ga
+	./build/life_ga study --out "$(or $(word 2,$(STUDY_ARGS)),$(OUT))" $(if $(or $(word 1,$(STUDY_ARGS)),$(SEED)),--seed "$(or $(word 1,$(STUDY_ARGS)),$(SEED))")
+
+# удаляет всё содержимое results, сохраняя папку
+clean:
+	if [ -d results ]; then find results -mindepth 1 -delete; fi
 
 test: all
 	./build/life_tests
 	./build/fitness_tests
 	./build/operator_tests
 	./build/genetic_algorithm_tests
+	./build/board_io_tests
+	./build/experiment_tests
+
+# после run и study остальные слова считаются параметрами
+COMMAND := $(firstword $(MAKECMDGOALS))
+ifneq ($(filter run study,$(COMMAND)),)
+EXTRA_ARGS := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
+ifeq ($(COMMAND),run)
+RUN_ARGS := $(EXTRA_ARGS)
+ifneq ($(word 5,$(RUN_ARGS)),)
+$(error usage: make run [series] [run] [seed] [out])
+endif
+else
+STUDY_ARGS := $(EXTRA_ARGS)
+ifneq ($(word 3,$(STUDY_ARGS)),)
+$(error usage: make study [seed] [out])
+endif
+endif
+ifneq ($(filter all test run study clean build build/%,$(EXTRA_ARGS)),)
+$(error arguments must not match build targets; use OUT=path for these directories)
+endif
+ifneq ($(strip $(EXTRA_ARGS)),)
+# make не должен искать отдельные правила для параметров
+.PHONY: $(sort $(EXTRA_ARGS))
+$(sort $(EXTRA_ARGS)):
+	@:
+endif
+endif
