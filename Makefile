@@ -7,10 +7,11 @@ SERIES ?= 0
 RUN ?= 1
 OUT ?= results
 SEED ?=
+CSV ?= $(OUT)/runs.csv
 
-.PHONY: all test run study clean
+.PHONY: all test run study plot clean
 
-all: build/life_ga build/life_tests build/fitness_tests build/operator_tests build/genetic_algorithm_tests build/board_io_tests build/experiment_tests
+all: build/life_ga build/life_tests build/fitness_tests build/operator_tests build/genetic_algorithm_tests build/board_io_tests build/experiment_tests build/plotter_tests
 
 build/life_tests: build/life.o build/life_tests.o
 	$(CXX) $(CXXFLAGS) $^ -o $@
@@ -56,10 +57,10 @@ build/genetic_algorithm.o: src/genetic_algorithm.cpp $(GA_HEADERS) | build
 build/genetic_algorithm_tests.o: tests/genetic_algorithm_tests.cpp $(GA_HEADERS) | build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
-build/life_ga: build/life.o build/fitness.o build/selection.o build/crossover.o build/mutation.o build/genetic_algorithm.o build/board_io.o build/experiment.o build/main.o
+build/life_ga: build/life.o build/fitness.o build/selection.o build/crossover.o build/mutation.o build/genetic_algorithm.o build/board_io.o build/experiment.o build/plotter.o build/main.o
 	$(CXX) $(CXXFLAGS) $^ -o $@
 
-build/main.o: src/main.cpp src/experiment.hpp $(GA_HEADERS) | build
+build/main.o: src/main.cpp src/experiment.hpp src/plotter.hpp $(GA_HEADERS) | build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
 build/board_io.o: src/board_io.cpp src/board_io.hpp src/genome.hpp | build
@@ -80,6 +81,15 @@ build/experiment_tests: build/life.o build/fitness.o build/selection.o build/cro
 build/experiment_tests.o: tests/experiment_tests.cpp src/experiment.hpp src/board_io.hpp src/life.hpp $(GA_HEADERS) | build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
+build/plotter.o: src/plotter.cpp src/plotter.hpp src/experiment.hpp third_party/plot.h $(GA_HEADERS) | build
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+build/plotter_tests: build/plotter.o build/plotter_tests.o
+	$(CXX) $(CXXFLAGS) $^ -o $@
+
+build/plotter_tests.o: tests/plotter_tests.cpp src/plotter.hpp src/experiment.hpp $(GA_HEADERS) | build
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
 build:
 	mkdir -p build
 
@@ -90,6 +100,10 @@ run: build/life_ga
 # запускает все 100 прогонов исследования
 study: build/life_ga
 	./build/life_ga study --out "$(or $(word 2,$(STUDY_ARGS)),$(OUT))" $(if $(or $(word 1,$(STUDY_ARGS)),$(SEED)),--seed "$(or $(word 1,$(STUDY_ARGS)),$(SEED))")
+
+# строит графики по готовому csv без новых прогонов
+plot: build/life_ga
+	./build/life_ga plot --csv "$(CSV)" --out "$(OUT)"
 
 # удаляет всё содержимое results, сохраняя папку
 clean:
@@ -102,6 +116,7 @@ test: all
 	./build/genetic_algorithm_tests
 	./build/board_io_tests
 	./build/experiment_tests
+	./build/plotter_tests
 
 # после run и study остальные слова считаются параметрами
 COMMAND := $(firstword $(MAKECMDGOALS))
@@ -118,7 +133,7 @@ ifneq ($(word 3,$(STUDY_ARGS)),)
 $(error usage: make study [seed] [out])
 endif
 endif
-ifneq ($(filter all test run study clean build build/%,$(EXTRA_ARGS)),)
+ifneq ($(filter all test run study plot clean build build/%,$(EXTRA_ARGS)),)
 $(error arguments must not match build targets; use OUT=path for these directories)
 endif
 ifneq ($(strip $(EXTRA_ARGS)),)

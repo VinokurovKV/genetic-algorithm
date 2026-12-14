@@ -1,5 +1,6 @@
 #include "experiment.hpp"
 #include "genetic_algorithm.hpp"
+#include "plotter.hpp"
 #include <iostream>
 #include <map>
 #include <stdexcept>
@@ -7,10 +8,11 @@
 
 namespace {
 
-// печатает параметры одиночного запуска и исследования
+// печатает параметры запуска, исследования и графиков
 void help() {
     std::cout << "Usage: life_ga --series 0..9 --run 1..10 [--seed N] [--out results]\n"
               << "       life_ga study [--seed BASE] [--out results]\n"
+              << "       life_ga plot [--csv results/runs.csv] [--out results]\n"
               << "Variant 23: roulette S3, uniform crossover C4, swap mutation M2\n";
 }
 
@@ -33,7 +35,7 @@ ga::GeneticAlgorithm make_algorithm() {
 
 } // анонимное пространство имён
 
-// запускает один прогон или полное исследование
+// запускает прогон, исследование или построение графиков
 int main(int argc, char **argv) {
     try {
         if (argc == 1 || (argc == 2 && std::string(argv[1]) == "--help")) {
@@ -41,17 +43,26 @@ int main(int argc, char **argv) {
             return 0;
         }
         const bool study = std::string(argv[1]) == "study";
+        const bool plot = std::string(argv[1]) == "plot";
         std::map<std::string, std::string> options;
-        for (int i = study ? 2 : 1; i < argc; i += 2) {
+        for (int i = study || plot ? 2 : 1; i < argc; i += 2) {
             const std::string key = argv[i];
-            if (key != "--seed" && key != "--out" && (study || (key != "--series" && key != "--run")))
+            const bool allowed = key == "--out" || (plot ? key == "--csv" :
+                key == "--seed" || (!study && (key == "--series" || key == "--run")));
+            if (!allowed)
                 throw std::invalid_argument("Unknown option: " + key);
             if (i + 1 >= argc || !options.emplace(key, argv[i + 1]).second)
                 throw std::invalid_argument("Missing value or duplicate option: " + key);
         }
+        const std::filesystem::path directory = options.count("--out") ? options.at("--out") : "results";
+        if (plot) {
+            const auto csv = options.count("--csv") ? std::filesystem::path(options.at("--csv")) : directory / "runs.csv";
+            ga::plot_results(csv, directory);
+            std::cout << "Plots and summary: " << directory << '\n';
+            return 0;
+        }
         const auto seed = options.count("--seed") ? unsigned_number(options.at("--seed")) :
             (static_cast<std::uint64_t>(std::random_device{}()) << 32) ^ std::random_device{}();
-        const std::filesystem::path directory = options.count("--out") ? options.at("--out") : "results";
         auto algorithm = make_algorithm();
         if (study) return ga::run_study(algorithm, seed, directory) ? 0 : 2;
         if (!options.count("--series") || !options.count("--run"))
