@@ -8,8 +8,12 @@ RUN ?= 1
 OUT ?= results
 SEED ?=
 CSV ?= $(OUT)/runs.csv
+BOARD ?= $(OUT)/series_$(SERIES)_run_$(RUN)_sol.txt
+# широкие символы: ncursesw на linux, системная ncurses на macos
+CURSES_LIBS ?= $(shell pkg-config --libs ncursesw 2>/dev/null || echo -lncurses)
+CURSES_CPPFLAGS ?= $(shell pkg-config --cflags ncursesw 2>/dev/null)
 
-.PHONY: all test run study plot clean
+.PHONY: all test run study plot visualize clean
 
 all: build/life_ga build/life_tests build/fitness_tests build/operator_tests build/genetic_algorithm_tests build/board_io_tests build/experiment_tests build/plotter_tests
 
@@ -57,10 +61,10 @@ build/genetic_algorithm.o: src/genetic_algorithm.cpp $(GA_HEADERS) | build
 build/genetic_algorithm_tests.o: tests/genetic_algorithm_tests.cpp $(GA_HEADERS) | build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
-build/life_ga: build/life.o build/fitness.o build/selection.o build/crossover.o build/mutation.o build/genetic_algorithm.o build/board_io.o build/experiment.o build/plotter.o build/main.o
-	$(CXX) $(CXXFLAGS) $^ -o $@
+build/life_ga: build/life.o build/fitness.o build/selection.o build/crossover.o build/mutation.o build/genetic_algorithm.o build/board_io.o build/experiment.o build/plotter.o build/visualizer.o build/main.o
+	$(CXX) $(CXXFLAGS) $^ $(CURSES_LIBS) -o $@
 
-build/main.o: src/main.cpp src/experiment.hpp src/plotter.hpp $(GA_HEADERS) | build
+build/main.o: src/main.cpp src/experiment.hpp src/plotter.hpp src/board_io.hpp src/visualizer.hpp $(GA_HEADERS) | build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
 build/board_io.o: src/board_io.cpp src/board_io.hpp src/genome.hpp | build
@@ -90,6 +94,9 @@ build/plotter_tests: build/plotter.o build/plotter_tests.o
 build/plotter_tests.o: tests/plotter_tests.cpp src/plotter.hpp src/experiment.hpp $(GA_HEADERS) | build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
+build/visualizer.o: src/visualizer.cpp src/visualizer.hpp src/life.hpp src/genome.hpp | build
+	$(CXX) $(CPPFLAGS) $(CURSES_CPPFLAGS) $(CXXFLAGS) -D_XOPEN_SOURCE_EXTENDED -c $< -o $@
+
 build:
 	mkdir -p build
 
@@ -105,6 +112,10 @@ study: build/life_ga
 plot: build/life_ga
 	./build/life_ga plot --csv "$(CSV)" --out "$(OUT)"
 
+# показывает сохранённое начальное поле и 100 шагов жизни
+visualize: build/life_ga
+	./build/life_ga visualize --board "$(or $(word 1,$(VISUALIZE_ARGS)),$(BOARD))"
+
 # удаляет всё содержимое results, сохраняя папку
 clean:
 	if [ -d results ]; then find results -mindepth 1 -delete; fi
@@ -118,22 +129,27 @@ test: all
 	./build/experiment_tests
 	./build/plotter_tests
 
-# после run и study остальные слова считаются параметрами
+# после команды остальные слова считаются параметрами
 COMMAND := $(firstword $(MAKECMDGOALS))
-ifneq ($(filter run study,$(COMMAND)),)
+ifneq ($(filter run study visualize,$(COMMAND)),)
 EXTRA_ARGS := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
 ifeq ($(COMMAND),run)
 RUN_ARGS := $(EXTRA_ARGS)
 ifneq ($(word 5,$(RUN_ARGS)),)
 $(error usage: make run [series] [run] [seed] [out])
 endif
-else
+else ifeq ($(COMMAND),study)
 STUDY_ARGS := $(EXTRA_ARGS)
 ifneq ($(word 3,$(STUDY_ARGS)),)
 $(error usage: make study [seed] [out])
 endif
+else
+VISUALIZE_ARGS := $(EXTRA_ARGS)
+ifneq ($(word 2,$(VISUALIZE_ARGS)),)
+$(error usage: make visualize [board])
 endif
-ifneq ($(filter all test run study plot clean build build/%,$(EXTRA_ARGS)),)
+endif
+ifneq ($(filter all test run study plot visualize clean build build/%,$(EXTRA_ARGS)),)
 $(error arguments must not match build targets; use OUT=path for these directories)
 endif
 ifneq ($(strip $(EXTRA_ARGS)),)

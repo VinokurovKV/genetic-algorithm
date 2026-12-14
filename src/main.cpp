@@ -1,6 +1,8 @@
 #include "experiment.hpp"
 #include "genetic_algorithm.hpp"
 #include "plotter.hpp"
+#include "board_io.hpp"
+#include "visualizer.hpp"
 #include <iostream>
 #include <map>
 #include <stdexcept>
@@ -8,11 +10,12 @@
 
 namespace {
 
-// печатает параметры запуска, исследования и графиков
+// печатает параметры запуска, графиков и визуализатора
 void help() {
     std::cout << "Usage: life_ga --series 0..9 --run 1..10 [--seed N] [--out results]\n"
               << "       life_ga study [--seed BASE] [--out results]\n"
               << "       life_ga plot [--csv results/runs.csv] [--out results]\n"
+              << "       life_ga visualize --board PATH\n"
               << "Variant 23: roulette S3, uniform crossover C4, swap mutation M2\n";
 }
 
@@ -35,7 +38,7 @@ ga::GeneticAlgorithm make_algorithm() {
 
 } // анонимное пространство имён
 
-// запускает прогон, исследование или построение графиков
+// запускает выбранный режим программы
 int main(int argc, char **argv) {
     try {
         if (argc == 1 || (argc == 2 && std::string(argv[1]) == "--help")) {
@@ -44,15 +47,21 @@ int main(int argc, char **argv) {
         }
         const bool study = std::string(argv[1]) == "study";
         const bool plot = std::string(argv[1]) == "plot";
+        const bool visual = std::string(argv[1]) == "visualize";
         std::map<std::string, std::string> options;
-        for (int i = study || plot ? 2 : 1; i < argc; i += 2) {
+        for (int i = study || plot || visual ? 2 : 1; i < argc; i += 2) {
             const std::string key = argv[i];
-            const bool allowed = key == "--out" || (plot ? key == "--csv" :
+            const bool allowed = visual ? key == "--board" : key == "--out" || (plot ? key == "--csv" :
                 key == "--seed" || (!study && (key == "--series" || key == "--run")));
             if (!allowed)
                 throw std::invalid_argument("Unknown option: " + key);
             if (i + 1 >= argc || !options.emplace(key, argv[i + 1]).second)
                 throw std::invalid_argument("Missing value or duplicate option: " + key);
+        }
+        if (visual) {
+            if (!options.count("--board")) throw std::invalid_argument("Option --board is required");
+            ga::visualize(ga::load_board(options.at("--board")));
+            return 0;
         }
         const std::filesystem::path directory = options.count("--out") ? options.at("--out") : "results";
         if (plot) {
